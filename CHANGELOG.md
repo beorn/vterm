@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.0
+
+- vterm.js adds the optional onClipboardWrite(selector, base64) setting. It is
+  called once for each OSC 52 clipboard set, with the selector and base64
+  payload exactly as received, before decoding; a query never calls it.
+- vterm.js no longer answers an OSC 52 set with an ESC]52 reply. No terminal
+  echoes a clipboard write, and the echo looked like a read-back that never
+  happened. Queries are answered as before.
+- vt100.js and vt220.js behavior is unchanged; their versions advance with the
+  shared release.
+
 ## 0.14.0
 
 - vterm.js adds the optional pixelGeometry setting for embedders to supply
