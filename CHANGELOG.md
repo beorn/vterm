@@ -10,6 +10,10 @@
   happened. Queries are answered as before.
 - vt100.js and vt220.js behavior is unchanged; their versions advance with the
   shared release.
+- Published from a maintainer host, not GitHub Actions, so the 0.15.0 packages
+  carry no npm provenance attestation. GitHub Actions are switched off on the
+  beorn repositories for a billing stop. The tarballs are the ones
+  verify-publishable checked, and their npm integrity matches its receipt.
 
 ## 0.14.0
 
