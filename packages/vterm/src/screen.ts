@@ -104,6 +104,11 @@ export interface ScreenOptions {
   /** Callback for DA1/DA2/DSR responses — write these back to the PTY */
   onResponse?: (data: string) => void
   /**
+   * Called once for each OSC 52 set, with the selector and base64 payload exactly as received, before decoding. A query
+   * (`?`) never calls it. Lets an embedder see what a clipboard write handed the screen (#38825).
+   */
+  onClipboardWrite?: (selector: string, base64: string) => void
+  /**
    * Maximum UTF-16 code units retained for one APC or DCS string sequence.
    * Image protocols use ASCII/base64 payloads, so this is also their byte
    * bound. Longer sequences are consumed without buffering or dispatch and
@@ -1218,6 +1223,7 @@ export function createScreen(options: ScreenOptions = {}): Screen {
   let rows = options.rows ?? 24
   let scrollbackLimit = options.scrollbackLimit ?? 1000
   const onResponse = options.onResponse
+  const onClipboardWrite = options.onClipboardWrite
   const kittyGraphicsImages = options.kittyGraphicsImages ?? false
   const pixelGeometry = options.pixelGeometry
   const cellWidth = pixelGeometry?.cellWidth ?? 0
@@ -4287,14 +4293,12 @@ export function createScreen(options: ScreenOptions = {}): Screen {
               onResponse(`\x1b]52;c;${encoded}\x1b\\`)
             }
           } else {
-            // Set clipboard
+            // Set clipboard. A set is not answered: no terminal echoes a write (#38825, @cto 18db9fba).
+            onClipboardWrite?.(value.substring(0, clipSemi), data)
             try {
               clipboard = atob(data)
             } catch {
               clipboard = ""
-            }
-            if (onResponse) {
-              onResponse(`\x1b]52;c;${replyText(data)}\x1b\\`)
             }
           }
         }

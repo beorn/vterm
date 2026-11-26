@@ -57,12 +57,6 @@ describe("application fields in replies", () => {
       sequence: (v: string) => `\x1b_Ga=q,i=${v};\x1b\\`,
       expected: "\x1b_Gi=7;ENOTSUP\x1b\\",
     },
-    {
-      name: "OSC 52 acknowledgement",
-      clean: "Y2xlYW4=",
-      sequence: (v: string) => `\x1b]52;c;${v}\x07`,
-      expected: "\x1b]52;c;Y2xlYW4=\x1b\\",
-    },
   ])("$name keeps clean bytes and removes hostile field controls", ({ clean, sequence, expected, hostileExpected }) => {
     const responses: string[] = []
     const screen = createVtermScreen({ onResponse: (reply) => responses.push(reply) })
@@ -1132,13 +1126,35 @@ describe("OSC 10/11 color queries", () => {
 // ═══════════════════════════════════════════════════════
 
 describe("OSC 52 clipboard", () => {
-  test("stores clipboard content", () => {
+  // #38825 (@cto 18db9fba): a set is not answered. No terminal echoes a clipboard write, and an echo reads as a
+  // read-back that never happened.
+  test("stores clipboard content and answers a set with nothing", () => {
     const responses: string[] = []
     const screen = createVtermScreen({ onResponse: (d) => responses.push(d) })
     const base64 = btoa("hello world")
     screen.process(enc.encode(`\x1b]52;c;${base64}\x07`))
-    expect(responses.length).toBe(1)
-    expect(responses[0]).toContain(base64)
+    expect(responses).toEqual([])
+    expect(screen.getClipboard()).toBe("hello world")
+  })
+
+  // @failure The embedder can't see what an OSC 52 set handed the library, so a clipboard write can only be graded
+  //   from the read-back, which is read evidence (#38825, @cpo/term 3ad6dc0e).
+  test("hands each set to onClipboardWrite as received, before decoding; a query never calls it", () => {
+    const writes: Array<[string, string]> = []
+    const responses: string[] = []
+    const screen = createVtermScreen({
+      onClipboardWrite: (selector, base64) => writes.push([selector, base64]),
+      onResponse: (d) => responses.push(d),
+    })
+    screen.process(enc.encode(`\x1b]52;c;${btoa("one")}\x07`))
+    screen.process(enc.encode("\x1b]52;pc;not base64!\x1b\\"))
+    screen.process(enc.encode("\x1b]52;c;?\x07"))
+    expect(writes).toEqual([
+      ["c", btoa("one")],
+      ["pc", "not base64!"],
+    ])
+    // The control: the query is answered, so silence above is the set's own.
+    expect(responses).toEqual([`\x1b]52;c;\x1b\\`])
   })
 
   test("queries clipboard content", () => {
