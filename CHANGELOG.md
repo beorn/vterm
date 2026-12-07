@@ -9,10 +9,10 @@
   columns, and custom stops inside the old width are kept. Before, both
   engines had a fixed stop every 8 columns.
 - vt220.js ScreenSnapshot is now version 2 with a required tabStops field
-  (ascending 0-based columns). restore() still accepts version 1, which means
-  the default stop every 8 columns, the only stops that engine could hold; any
-  other version, and a stop that is not a unique column inside the screen,
-  refuses by name.
+  (ascending 0-based columns inside the screen). restore() still accepts
+  version 1, which means the default stop every 8 columns, the only stops that
+  engine could hold; any other version, and a stop that is not a unique column
+  inside the screen, refuses by name.
 - vterm.js behaviour is unchanged: its tab-stop code moved to a module the
   three engines share.
 

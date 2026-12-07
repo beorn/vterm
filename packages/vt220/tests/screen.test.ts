@@ -945,6 +945,16 @@ describe("tab stops: HTS and TBC (#41591)", () => {
     restored.feed(enc("\x1b[1;1H\t"))
     expect(restored.getCursor().x).toBe(8)
   })
+  test("a snapshot taken after a narrowing resize restores, and TAB still stops at 8 (@dev/18 7e18656a)", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    s.resize(40, 24)
+    const snap = s.screen.snapshot()
+    expect(snap.tabStops).toEqual([8, 16, 24, 32])
+    const restored = createScreen({ cols: 40, rows: 24 })
+    restored.screen.restore(JSON.parse(JSON.stringify(snap)) as Vt220ScreenSnapshot)
+    restored.feed(enc("\x1b[1;1H\t"))
+    expect(restored.getCursor().x).toBe(8)
+  })
   test("restore refuses tab stops outside the screen", () => {
     const s = createScreen({ cols: 80, rows: 24 })
     const snap = s.screen.snapshot()

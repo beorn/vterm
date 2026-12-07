@@ -994,7 +994,9 @@ export function createScreen(opts: ScreenOptions): Screen {
       title,
       modes: { applicationCursor, applicationKeypad, autoWrap, originMode, insertMode, reverseVideo },
       scrollRegion: { top: scrollTop, bottom: scrollBottom },
-      tabStops: [...tabStops].sort((a, b) => a - b),
+      // Only stops inside the screen: a narrowing resize keeps the ones past the edge (as vterm.js does), and a
+      // snapshot that carried them could not be restored at its own width (@dev/18 7e18656a).
+      tabStops: [...tabStops].filter((stop) => stop < cols).sort((a, b) => a - b),
       viewportOffset,
       parser: { state: parserState, escBuf, oscBuf },
     })
