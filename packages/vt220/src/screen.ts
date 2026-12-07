@@ -11,6 +11,7 @@
  */
 
 import { encodePaste } from "../../../shared/paste.ts"
+import { defaultTabStops, extendTabStops, nextTabStop } from "../../../shared/tab-stops.ts"
 
 const UNHANDLED_SEQUENCE_LIMIT = 1000
 
@@ -79,9 +80,12 @@ export interface Attrs {
  * truecolor/256-color, alternate screen, mouse tracking, hyperlinks,
  * sixel/Kitty graphics, OSC clipboard, semantic zones, wide-char shaping.
  * Do not widen without an explicit scope decision (km bead 20667).
+ *
+ * Version 2 adds the HTS/TBC tab stops (#41591). restore() also accepts version 1, whose engine had fixed
+ * stops, so a version 1 snapshot means exactly the default stop every 8 columns.
  */
 export interface ScreenSnapshot {
-  version: 1
+  version: 2
   cols: number
   rows: number
   scrollbackLimit: number
@@ -100,6 +104,8 @@ export interface ScreenSnapshot {
     reverseVideo: boolean
   }
   scrollRegion: { top: number; bottom: number }
+  /** Tab stops as 0-based columns, ascending. */
+  tabStops: number[]
   viewportOffset: number
   parser: { state: "ground" | "escape" | "csi" | "osc" | "dcs" | "oscString"; escBuf: string; oscBuf: string }
 }
@@ -141,6 +147,8 @@ export function createScreen(opts: ScreenOptions): Screen {
 
   // Cursor
   let curX = 0
+  /** HTS/TBC tab stops (#41591), 0-based columns; every 8 at power-up, RIS and in new columns. */
+  let tabStops: Set<number> = defaultTabStops(cols)
   let curY = 0
   let curVisible = true
   let savedCurX = 0
@@ -381,6 +389,10 @@ export function createScreen(opts: ScreenOptions): Screen {
             onResponse(`\x1b[${curY + 1};${curX + 1}R`)
           }
         }
+        break
+      case "g": // TBC - Tab Clear: 0 clears the stop at the cursor, 3 clears every stop, others do nothing
+        if ((parts[0] ?? 0) === 0) tabStops.delete(curX)
+        else if (parts[0] === 3) tabStops.clear()
         break
       case "c": // DA1 - Primary Device Attributes
         if (onResponse) {
@@ -639,8 +651,8 @@ export function createScreen(opts: ScreenOptions): Screen {
             // BS - Backspace
             if (curX > 0) curX--
           } else if (code === 0x09) {
-            // TAB
-            curX = Math.min((Math.floor(curX / 8) + 1) * 8, cols - 1)
+            // TAB - next tab stop, or the right margin
+            curX = nextTabStop(tabStops, curX, cols)
           } else if (code === 0x0a || code === 0x0b || code === 0x0c) {
             // LF, VT, FF — linefeed
             curY++
@@ -712,6 +724,10 @@ export function createScreen(opts: ScreenOptions): Screen {
             originMode = savedState.originMode
             autoWrap = savedState.autoWrap
             clampCursor()
+            parserState = "ground"
+          } else if (ch === "H") {
+            // HTS - Horizontal Tab Set at the cursor column
+            tabStops.add(curX)
             parserState = "ground"
           } else if (ch === "E") {
             // NEL - Next Line
@@ -810,6 +826,7 @@ export function createScreen(opts: ScreenOptions): Screen {
   }
 
   function fullReset(): void {
+    tabStops = defaultTabStops(cols)
     grid = makeGrid(cols, rows)
     scrollback = []
     curX = 0
@@ -858,6 +875,7 @@ export function createScreen(opts: ScreenOptions): Screen {
     copyGrid(grid, newGrid, Math.min(cols, newCols), Math.min(rows, newRows))
 
     grid = newGrid
+    extendTabStops(tabStops, cols, newCols)
     cols = newCols
     rows = newRows
     scrollTop = 0
@@ -964,7 +982,7 @@ export function createScreen(opts: ScreenOptions): Screen {
 
   function snapshot(): ScreenSnapshot {
     return structuredClone({
-      version: 1 as const,
+      version: 2 as const,
       cols,
       rows,
       scrollbackLimit,
@@ -976,6 +994,7 @@ export function createScreen(opts: ScreenOptions): Screen {
       title,
       modes: { applicationCursor, applicationKeypad, autoWrap, originMode, insertMode, reverseVideo },
       scrollRegion: { top: scrollTop, bottom: scrollBottom },
+      tabStops: [...tabStops].sort((a, b) => a - b),
       viewportOffset,
       parser: { state: parserState, escBuf, oscBuf },
     })
@@ -983,7 +1002,9 @@ export function createScreen(opts: ScreenOptions): Screen {
 
   function restore(value: ScreenSnapshot): void {
     if (typeof value !== "object" || value === null) throw new TypeError("Invalid vt220 snapshot")
-    if (value.version !== 1) throw new TypeError(`Unsupported vt220 snapshot version: ${String(value.version)}`)
+    // Version 1 predates HTS/TBC: its engine had fixed stops, so it carries the default stops (#41591).
+    const version: unknown = value.version
+    if (version !== 1 && version !== 2) throw new TypeError(`Unsupported vt220 snapshot version: ${String(version)}`)
     for (const [name, n] of [
       ["cols", value.cols],
       ["rows", value.rows],
@@ -996,6 +1017,25 @@ export function createScreen(opts: ScreenOptions): Screen {
       throw new TypeError("Invalid vt220 snapshot grid")
     }
     if (!Array.isArray(value.scrollback)) throw new TypeError("Invalid vt220 snapshot scrollback")
+    let restoredStops: Set<number>
+    if (version === 1) {
+      restoredStops = defaultTabStops(value.cols)
+    } else {
+      const stops: unknown = value.tabStops
+      if (!Array.isArray(stops)) throw new TypeError("Invalid vt220 snapshot tabStops: not an array")
+      restoredStops = new Set<number>()
+      for (const stop of stops as unknown[]) {
+        if (!Number.isInteger(stop) || (stop as number) < 0 || (stop as number) >= value.cols) {
+          throw new TypeError(
+            `Invalid vt220 snapshot tabStops: ${JSON.stringify(stop)} is not a column in 0..${value.cols - 1}`,
+          )
+        }
+        if (restoredStops.has(stop as number)) {
+          throw new TypeError(`Invalid vt220 snapshot tabStops: ${String(stop)} appears twice`)
+        }
+        restoredStops.add(stop as number)
+      }
+    }
     const copy = structuredClone(value)
     cols = copy.cols
     rows = copy.rows
@@ -1017,6 +1057,7 @@ export function createScreen(opts: ScreenOptions): Screen {
     reverseVideo = copy.modes.reverseVideo
     scrollTop = copy.scrollRegion.top
     scrollBottom = copy.scrollRegion.bottom
+    tabStops = restoredStops
     viewportOffset = copy.viewportOffset
     parserState = copy.parser.state
     escBuf = copy.parser.escBuf

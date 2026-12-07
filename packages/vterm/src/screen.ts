@@ -34,6 +34,12 @@
  */
 
 import { encodePaste } from "../../../shared/paste.ts"
+import {
+  defaultTabStops,
+  extendTabStops,
+  nextTabStop as nextShared,
+  prevTabStop as prevShared,
+} from "../../../shared/tab-stops.ts"
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -1741,27 +1747,8 @@ export function createScreen(options: ScreenOptions = {}): Screen {
 
   // Tab stops: set of 0-based column indices. Defaults = every 8 cols.
   let tabStops: Set<number> = defaultTabStops(cols)
-
-  function defaultTabStops(c: number): Set<number> {
-    const s = new Set<number>()
-    for (let i = 8; i < c; i += 8) s.add(i)
-    return s
-  }
-
-  function nextTabStop(x: number): number {
-    for (let i = x + 1; i < cols; i++) {
-      if (tabStops.has(i)) return i
-    }
-    // With no stop ahead, advance to the right margin even if the table is empty.
-    return cols - 1
-  }
-
-  function prevTabStop(x: number): number {
-    for (let i = x - 1; i > 0; i--) {
-      if (tabStops.has(i)) return i
-    }
-    return 0
-  }
+  const nextTabStop = (x: number): number => nextShared(tabStops, x, cols)
+  const prevTabStop = (x: number): number => prevShared(tabStops, x)
 
   // Text scale (OSC 66)
   let textScale = 1
@@ -5520,11 +5507,7 @@ export function createScreen(options: ScreenOptions = {}): Screen {
     rightMargin = cols - 1
     // Extend default tab stops for newly-added columns; preserve any custom stops
     // already set within the old width.
-    if (newCols > oldCols) {
-      for (let i = Math.max(8, Math.ceil(oldCols / 8) * 8); i < newCols; i += 8) {
-        tabStops.add(i)
-      }
-    }
+    extendTabStops(tabStops, oldCols, newCols)
     clampCursor()
     markAllDirty() // dimensions + reflow changed the whole visible buffer
   }

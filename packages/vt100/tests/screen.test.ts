@@ -1501,3 +1501,46 @@ describe("DEC-setup coverage for corpus subjects that used CHA as setup (#32336)
     expect(s.getCursor()).toMatchObject({ x: 0, y: 0 })
   })
 })
+
+// #41591: HTS (ESC H) and TBC (CSI g, CSI 3 g) are VT100 controls (EK-VT100-UG-001 §3-31, "Tab Stops"); the
+// engine used to hard-code a stop every 8 columns. The libvterm "TBC 0" corpus case hid it because its final
+// cursor coincides with fixed 8-column stops.
+describe("tab stops: HTS and TBC (#41591)", () => {
+  const enc = (s: string) => new TextEncoder().encode(s)
+  test("HTS at column 4, then TAB from column 0, lands on 4", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    s.feed(enc("\x1b[1;5H\x1bH\x1b[1;1H\t"))
+    expect(s.getCursor().x).toBe(4)
+  })
+  test("TBC 0 at column 8 clears that stop, so TAB goes on to 16", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    s.feed(enc("\x1b[1;9H\x1b[g\x1b[1;1H\t"))
+    expect(s.getCursor().x).toBe(16)
+    s.feed(enc("\x1b[1;9H\x1b[0g\x1b[1;1H\t"))
+    expect(s.getCursor().x).toBe(16)
+  })
+  test("TBC 3 clears every stop, so TAB goes to the right margin", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    s.feed(enc("\x1b[3g\x1b[1;1H\t"))
+    expect(s.getCursor().x).toBe(79)
+  })
+  test("TBC with a parameter other than 0 or 3 changes nothing", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    s.feed(enc("\x1b[1;9H\x1b[2g\x1b[1;1H\t"))
+    expect(s.getCursor().x).toBe(8)
+  })
+  test("RIS restores the default stops", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    s.feed(enc("\x1b[3g\x1bc\t"))
+    expect(s.getCursor().x).toBe(8)
+  })
+  test("a wider resize adds default stops in the new columns and keeps custom ones", () => {
+    const s = createScreen({ cols: 20, rows: 4 })
+    s.feed(enc("\x1b[1;4H\x1bH"))
+    s.resize(40, 4)
+    s.feed(enc("\x1b[1;1H\t"))
+    expect(s.getCursor().x).toBe(3)
+    s.feed(enc("\x1b[1;30H\t"))
+    expect(s.getCursor().x).toBe(32)
+  })
+})

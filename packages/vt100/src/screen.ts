@@ -12,6 +12,7 @@
  */
 
 import { encodePaste } from "../../../shared/paste.ts"
+import { defaultTabStops, extendTabStops, nextTabStop } from "../../../shared/tab-stops.ts"
 
 // ═══════════════════════════════════════════════════════
 // Internal cell representation
@@ -111,6 +112,8 @@ export function createScreen(opts: ScreenOptions): Screen {
 
   // Cursor
   let curX = 0
+  /** HTS/TBC tab stops (#41591), 0-based columns; every 8 at power-up, RIS and in new columns. */
+  let tabStops: Set<number> = defaultTabStops(cols)
   let curY = 0
   let curVisible = true
 
@@ -313,6 +316,10 @@ export function createScreen(opts: ScreenOptions): Screen {
           }
         }
         break
+      case "g": // TBC - Tab Clear: 0 clears the stop at the cursor, 3 clears every stop, others do nothing
+        if ((parts[0] ?? 0) === 0) tabStops.delete(curX)
+        else if (parts[0] === 3) tabStops.clear()
+        break
       case "c": // DA1 - Primary Device Attributes
         if (onResponse) {
           if (params === "" || params === "0") {
@@ -471,8 +478,8 @@ export function createScreen(opts: ScreenOptions): Screen {
             // BS - Backspace
             if (curX > 0) curX--
           } else if (code === 0x09) {
-            // TAB
-            curX = Math.min((Math.floor(curX / 8) + 1) * 8, cols - 1)
+            // TAB - next tab stop, or the right margin
+            curX = nextTabStop(tabStops, curX, cols)
           } else if (code === 0x0a || code === 0x0b || code === 0x0c) {
             // LF, VT, FF — linefeed
             curY++
@@ -544,6 +551,10 @@ export function createScreen(opts: ScreenOptions): Screen {
             originMode = savedState.originMode
             autoWrap = savedState.autoWrap
             clampCursor()
+            parserState = "ground"
+          } else if (ch === "H") {
+            // HTS - Horizontal Tab Set at the cursor column
+            tabStops.add(curX)
             parserState = "ground"
           } else if (ch === "E") {
             // NEL - Next Line
@@ -622,6 +633,7 @@ export function createScreen(opts: ScreenOptions): Screen {
   }
 
   function fullReset(): void {
+    tabStops = defaultTabStops(cols)
     unhandledSequences.length = 0
     grid = makeGrid(cols, rows)
     scrollback = []
@@ -651,6 +663,7 @@ export function createScreen(opts: ScreenOptions): Screen {
     copyGrid(grid, newGrid, Math.min(cols, newCols), Math.min(rows, newRows))
 
     grid = newGrid
+    extendTabStops(tabStops, cols, newCols)
     cols = newCols
     rows = newRows
     scrollTop = 0

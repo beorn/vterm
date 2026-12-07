@@ -708,6 +708,7 @@ describe("snapshot / restore (vt220 subset)", () => {
         "scrollRegion",
         "scrollback",
         "scrollbackLimit",
+        "tabStops", // HTS/TBC are VT220 controls; snapshot version 2 (#41591, @cto dba734ea)
         "title",
         "version",
         "viewportOffset",
@@ -723,7 +724,7 @@ describe("snapshot / restore (vt220 subset)", () => {
   test("restore refuses unknown versions and malformed shapes loudly", () => {
     const screen = createVt220Screen({ cols: 10, rows: 3 })
     const good = screen.snapshot()
-    expect(() => screen.restore({ ...good, version: 2 as never })).toThrow(/version/)
+    expect(() => screen.restore({ ...good, version: 3 as never })).toThrow(/version/)
     expect(() => screen.restore({ ...good, grid: "nope" as never })).toThrow(/grid/)
     expect(() => screen.restore(null as never)).toThrow(/Invalid/)
   })
@@ -903,5 +904,57 @@ describe("ignored OSC commands and SGR operands", () => {
     expect(reports).toHaveLength(1000)
     expect(reports[0]).toEqual({ kind, code: code(1001) })
     expect(reports.at(-1)).toEqual({ kind, code: code(2000) })
+  })
+})
+
+// #41591: HTS (ESC H) and TBC (CSI g, CSI 3 g) are VT220 controls (EK-VT220-RM-001 Ch. 4, "Tab Stops"); the engine
+// used to hard-code a stop every 8 columns.
+describe("tab stops: HTS and TBC (#41591)", () => {
+  const enc = (s: string) => new TextEncoder().encode(s)
+  test("HTS at column 4, then TAB from column 0, lands on 4", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    s.feed(enc("\x1b[1;5H\x1bH\x1b[1;1H\t"))
+    expect(s.getCursor().x).toBe(4)
+  })
+  test("TBC 0 at column 8 clears that stop; TBC 3 clears all", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    s.feed(enc("\x1b[1;9H\x1b[g\x1b[1;1H\t"))
+    expect(s.getCursor().x).toBe(16)
+    s.feed(enc("\x1b[3g\x1b[1;1H\t"))
+    expect(s.getCursor().x).toBe(79)
+  })
+  test("custom stops (HTS, then TBC 0) survive snapshot and restore (snapshot version 2)", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    s.feed(enc("\x1b[1;6H\x1bH\x1b[1;9H\x1b[0g"))
+    const snap = s.screen.snapshot()
+    expect(snap.version).toBe(2)
+    expect(snap.tabStops).toEqual([5, 16, 24, 32, 40, 48, 56, 64, 72])
+    const restored = createScreen({ cols: 80, rows: 24 })
+    restored.screen.restore(JSON.parse(JSON.stringify(snap)) as Vt220ScreenSnapshot)
+    restored.feed(enc("\x1b[1;1H\t"))
+    expect(restored.getCursor().x).toBe(5)
+    restored.feed(enc("\t"))
+    expect(restored.getCursor().x).toBe(16)
+  })
+  test("a version 1 snapshot restores with the default every-8 stops it was taken with", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    const { tabStops: _stops, ...rest } = s.screen.snapshot()
+    const restored = createScreen({ cols: 80, rows: 24 })
+    restored.feed(enc("\x1b[3g"))
+    restored.screen.restore({ ...rest, version: 1 } as never)
+    restored.feed(enc("\x1b[1;1H\t"))
+    expect(restored.getCursor().x).toBe(8)
+  })
+  test("restore refuses tab stops outside the screen", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    const snap = s.screen.snapshot()
+    expect(() => s.screen.restore({ ...snap, tabStops: [80] })).toThrow(/tabStops/)
+    expect(() => s.screen.restore({ ...snap, tabStops: [1.5] })).toThrow(/tabStops/)
+    expect(() => s.screen.restore({ ...snap, tabStops: [8, 8] })).toThrow(/tabStops: 8 appears twice/)
+  })
+  test("restore refuses an unknown snapshot version by name", () => {
+    const s = createScreen({ cols: 80, rows: 24 })
+    const snap = s.screen.snapshot()
+    expect(() => s.screen.restore({ ...snap, version: 3 as never })).toThrow(/Unsupported vt220 snapshot version: 3/)
   })
 })

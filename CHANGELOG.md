@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased (next minor, with the Unicode and host-history DEC changes)
+
+- vt100.js and vt220.js honour HTS (ESC H) and TBC (CSI g / CSI 0 g clears the
+  stop at the cursor, CSI 3 g clears every stop; other parameters do nothing),
+  both genuine DEC controls. TAB moves to the next stop or the right margin;
+  power-up, RIS and new columns after a wider resize get a stop every 8
+  columns, and custom stops inside the old width are kept. Before, both
+  engines had a fixed stop every 8 columns.
+- vt220.js ScreenSnapshot is now version 2 with a required tabStops field
+  (ascending 0-based columns). restore() still accepts version 1, which means
+  the default stop every 8 columns, the only stops that engine could hold; any
+  other version, and a stop that is not a unique column inside the screen,
+  refuses by name.
+- vterm.js behaviour is unchanged: its tab-stop code moved to a module the
+  three engines share.
+
 ## 0.15.0
 
 - vterm.js adds the optional onClipboardWrite(selector, base64) setting. It is
