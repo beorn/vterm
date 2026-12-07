@@ -1454,3 +1454,50 @@ test("mode readback distinguishes tracked set/reset from an untracked mode", () 
   }
   expect(screen.getMode("untracked-mode")).toBeNull()
 })
+
+// #32336: the DEC-fidelity cut removed CHA (CSI G) from vt100.js, so libvterm corpus cases that used CHA
+// only as setup now fail for the setup, not their subject (termless corpus/known-gaps.json "setup-only" rows).
+// These re-measure each subject with genuine DEC positioning (CUP, EK-VT100-UG-001 §3-14) so the coverage stays.
+describe("DEC-setup coverage for corpus subjects that used CHA as setup (#32336)", () => {
+  const at = (row: number, col: number) => `\x1b[${row};${col}H`
+
+  test("a grow resize keeps the pending last-column wrap (libvterm 16state_resize phantom)", () => {
+    const s = createScreen({ cols: 80, rows: 25 })
+    s.feed(new TextEncoder().encode(`${at(1, 79)}AB`))
+    expect(s.getCursor()).toMatchObject({ x: 80, y: 0 })
+    s.resize(100, 30)
+    expect(s.getCursor()).toMatchObject({ x: 80, y: 0 })
+    s.feed(new TextEncoder().encode("C"))
+    expect(s.getCell(0, 80).char).toBe("C")
+    expect(s.getCursor()).toMatchObject({ x: 81, y: 0 })
+  })
+
+  test("wraparound across a combined write lands on the following rows (libvterm 20state_wrapping)", () => {
+    const s = createScreen({ cols: 80, rows: 25 })
+    s.feed(new TextEncoder().encode(`${at(1, 75)}AAAAAAB${at(2, 78)}BBBCC`))
+    expect(s.getCell(0, 79).char).toBe("A")
+    expect(s.getCell(1, 0).char).toBe("B")
+    expect(s.getTextRange(1, 77, 1, 80)).toBe("BBB")
+    expect(s.getTextRange(2, 0, 2, 2)).toBe("CC")
+    expect(s.getCursor()).toMatchObject({ x: 2, y: 2 })
+  })
+
+  test("after a wider resize, printing continues into the new columns (libvterm 63screen_resize)", () => {
+    const s = createScreen({ cols: 80, rows: 25 })
+    s.feed(new TextEncoder().encode(`AB${at(1, 79)}CD`))
+    s.resize(100, 25)
+    expect(s.getTextRange(0, 78, 0, 80)).toBe("CD")
+    s.feed(new TextEncoder().encode("E"))
+    expect(s.getTextRange(0, 0, 0, 2)).toBe("AB")
+    expect(s.getTextRange(0, 78, 0, 81)).toBe("CDE")
+  })
+
+  test("ED 0 from a CUP home erases from the cursor, column 0 included (libvterm 65screen_protect)", () => {
+    // The fixture's DECSCA is VT220-only; its subject here is non-selective ED 0.
+    const s = createScreen({ cols: 80, rows: 25 })
+    s.feed(new TextEncoder().encode("ABC"))
+    s.feed(new TextEncoder().encode(`${at(1, 1)}\x1b[J`))
+    expect(s.getTextRange(0, 0, 0, 3).trim()).toBe("")
+    expect(s.getCursor()).toMatchObject({ x: 0, y: 0 })
+  })
+})
