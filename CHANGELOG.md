@@ -11,6 +11,12 @@
   vt220.js snapshot always carries an empty scrollback and viewportOffset 0,
   and restore() refuses one that carries history, naming it. vterm.js keeps
   its scrollback.
+- vt100.js and vt220.js print only the DEC repertoire, as DEC terminals did:
+  vt100.js keeps 0x20-0x7E, and vt220.js keeps 0x20-0x7E and 0xA0-0xFF (the DEC
+  Multinational right half). DEL, the C1 range and any other character, such
+  as an emoji or U+25CF, are ignored and move the cursor nowhere; a scalar
+  split across process() calls is still decoded whole first. vterm.js is
+  unchanged.
 
 ## 0.16.0
 

@@ -481,7 +481,9 @@ export function createScreen(opts: ScreenOptions): Screen {
           } else if (code === 0x0d) {
             // CR - Carriage Return
             curX = 0
-          } else if (code >= 0x20) {
+          } else if (code >= 0x20 && code <= 0x7e) {
+            // A VT100 prints only its 7-bit graphic set: DEL and every scalar above 0x7E (an emoji, U+25CF) are
+            // ignored and move nothing (#41643). An astral scalar's first UTF-16 unit is a surrogate, so it lands here.
             writeChar(ch)
           }
           break

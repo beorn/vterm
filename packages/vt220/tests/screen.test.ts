@@ -141,8 +141,9 @@ describe("Vt220Screen", () => {
     }
   })
 
-  // A decoded supplementary scalar must not become two surrogate-half cells.
-  test.each([0, 1, 2, 3])("preserves a supplementary scalar with UTF-8 split at byte %i", (split) => {
+  // A supplementary scalar is outside the DEC repertoire (#41643): split anywhere across chunks, it is ignored
+  // whole, never written as U+FFFD or a surrogate half.
+  test.each([0, 1, 2, 3])("ignores a supplementary scalar with UTF-8 split at byte %i", (split) => {
     const s = createScreen({ cols: 8, rows: 2 })
     const bytes = new TextEncoder().encode("🌍")
     if (split > 0) {
@@ -151,9 +152,9 @@ describe("Vt220Screen", () => {
     }
     s.feed(bytes.subarray(split))
     s.feed(new TextEncoder().encode("X"))
-    expect(s.getCell(0, 0).char).toBe("🌍")
-    expect(s.getCell(0, 1).char).toBe("X")
-    expect(s.getCursor().x).toBe(2)
+    expect(s.getCell(0, 0).char).toBe("X")
+    expect(s.getCell(0, 1).char).toBe("")
+    expect(s.getCursor().x).toBe(1)
   })
 
   // R2: former positive color tests promised unsupported extensions.
@@ -990,5 +991,66 @@ describe("tab stops: HTS and TBC (#41591)", () => {
     const s = createScreen({ cols: 80, rows: 24 })
     const snap = s.screen.snapshot()
     expect(() => s.screen.restore({ ...snap, version: 3 as never })).toThrow(/Unsupported vt220 snapshot version: 3/)
+  })
+})
+
+// vt220.js models a real DEC terminal: a ground-state printable write keeps only the DEC repertoire, and anything
+// outside it is ignored without moving the cursor (#41643, @cto 5d781149 Q1).
+describe("ground-state printable writes keep only the DEC repertoire (#41643)", () => {
+  const enc = (text: string) => new TextEncoder().encode(text)
+
+  test.each([
+    ["U+25CF BLACK CIRCLE", "\u25CF"],
+    ["a flag emoji (two regional indicators)", "\u{1F1FA}\u{1F1F8}"],
+    ["an emoji with VS16", "\u263A\uFE0F"],
+    ["a CJK ideograph", "\u4E2D"],
+    ["DEL", "\x7f"],
+  ])("ignores %s", (_label, text) => {
+    const s = createScreen({ cols: 8, rows: 2 })
+    s.feed(enc(`A${text}X`))
+    expect(s.getCell(0, 0).char).toBe("A")
+    expect(s.getCell(0, 1).char).toBe("X")
+    expect(s.getCell(0, 2).char).toBe("")
+    expect(s.getCursor().x).toBe(2)
+  })
+
+  test("keeps every 7-bit graphic character", () => {
+    const s = createScreen({ cols: 100, rows: 2 })
+    const ascii = Array.from({ length: 0x7f - 0x20 }, (_, i) => String.fromCharCode(0x20 + i)).join("")
+    s.feed(enc(ascii))
+    expect(s.getCursor().x).toBe(ascii.length)
+    expect(s.getCell(0, 0x41 - 0x20).char).toBe("A")
+    expect(s.getCell(0, 0x7e - 0x20).char).toBe("~")
+  })
+
+  test("a character-set designation still passes the 7-bit line-drawing bytes through", () => {
+    const s = createScreen({ cols: 8, rows: 2 })
+    s.feed(enc("\x1b(0lqk\x1b(Bx"))
+    expect([0, 1, 2, 3].map((col) => s.getCell(0, col).char).join("")).toBe("lqkx")
+    expect(s.getCursor().x).toBe(4)
+  })
+
+  test("keeps 0xA0-0xFF, the DEC Multinational right half", () => {
+    const s = createScreen({ cols: 8, rows: 2 })
+    s.feed(enc("\u00A0\u00E9\u00FFX"))
+    expect([0, 1, 2, 3].map((col) => s.getCell(0, col).char)).toEqual(["\u00A0", "\u00E9", "\u00FF", "X"])
+    expect(s.getCursor().x).toBe(4)
+  })
+
+  test("ignores the C1 range 0x80-0x9F as printable scalars", () => {
+    const s = createScreen({ cols: 8, rows: 2 })
+    s.feed(enc("A\u0080\u009FX"))
+    expect(s.getCell(0, 1).char).toBe("X")
+    expect(s.getCursor().x).toBe(2)
+  })
+
+  test.each([0, 1, 2])("keeps a DEC Multinational character with UTF-8 split at byte %i", (split) => {
+    const s = createScreen({ cols: 8, rows: 2 })
+    const bytes = enc("\u00E9")
+    s.feed(bytes.subarray(0, split))
+    s.feed(bytes.subarray(split))
+    s.feed(enc("X"))
+    expect(s.getCell(0, 0).char).toBe("\u00E9")
+    expect(s.getCell(0, 1).char).toBe("X")
   })
 })

@@ -13,6 +13,7 @@ Part of the [vterm](https://github.com/beorn/vterm) monorepo.
 - Erase in display (ED) page 3-25, operands 0, 1 and 2
 - Index, reverse index and next line (IND/RI/NEL) page 3-26
 - Five character sets (SCS) page 3-27
+- Prints only the 7-bit graphic set, 0x20-0x7E, page 1-3: DEL and any other character (an emoji, U+25CF) are ignored
 - Cursor and status reports page 3-15
 - Zero dependencies — works in Bun, Node.js, and browsers
 
@@ -45,10 +46,10 @@ console.log(screen.getCursorPosition()) // { x: 18, y: 0 }
 
 ### `createVt100Screen(options)`
 
-| Option            | Type     | Default  | Description          |
-| ----------------- | -------- | -------- | -------------------- |
-| `cols`            | `number` | required | Terminal width       |
-| `rows`            | `number` | required | Terminal height      |
+| Option            | Type     | Default  | Description                |
+| ----------------- | -------- | -------- | -------------------------- |
+| `cols`            | `number` | required | Terminal width             |
+| `rows`            | `number` | required | Terminal height            |
 | `scrollbackLimit` | `number` | `1000`   | No effect: no history kept |
 
 ### Screen methods

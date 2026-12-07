@@ -657,7 +657,10 @@ export function createScreen(opts: ScreenOptions): Screen {
           } else if (code === 0x0d) {
             // CR - Carriage Return
             curX = 0
-          } else if (code >= 0x20) {
+          } else if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff)) {
+            // A VT220 prints its 7-bit graphic set and the DEC Multinational right half (0xA0-0xFF): DEL, the C1
+            // range and every scalar above 0xFF are ignored and move nothing (#41643). An astral scalar's first
+            // UTF-16 unit is a surrogate, so it lands here.
             writeChar(ch)
           }
           break

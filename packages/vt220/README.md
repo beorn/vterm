@@ -21,6 +21,11 @@ Mode 2004 is not implemented: paste is never framed, including after
 preserved as UTF-8, including embedded escape sequences and framing markers.
 LF, CR and CRLF pass through unchanged; LNM never changes paste bytes.
 
+Printable output is the DEC repertoire only, EK-VT220-RM-001 §2.4, pages 2-7 to
+2-12: 0x20-0x7E and 0xA0-0xFF (the DEC Multinational right half). DEL, the C1
+range and any character above 0xFF (an emoji, U+25CF) are ignored and move the
+cursor nowhere.
+
 Rendition is monochrome. SGR is EK-VT220-RM-001 §4.9.1, pages 4-28, and accepts exactly Ps 0, 1, 4, 5, 7, 22, 24, 25 and 27. That list has no Ps 8 and no colour parameters. Other semicolon parameters are ignored independently: `CSI 1;31m` sets
 bold without color; `CSI 38;2;1;4;5m` sets bold, underline and blink. A colon
 parameter such as `38:2::1:2:3` is ignored as a whole.
