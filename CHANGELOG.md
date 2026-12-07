@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
 
 ### Breaking
 
@@ -17,6 +17,10 @@
   as an emoji or U+25CF, are ignored and move the cursor nowhere; a scalar
   split across process() calls is still decoded whole first. vterm.js is
   unchanged.
+
+### Changes
+
+- vterm.js behaviour is unchanged. Its version advances with the shared release.
 
 ## 0.16.0
 
