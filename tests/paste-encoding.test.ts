@@ -59,7 +59,9 @@ describe.each(engines)("$name native paste", ({ create, modern }) => {
           : Array.from({ length: screen.getScrollbackLength() }, (_, row) => screen.getScrollbackLine(row)),
     })
     const before = structuredClone(state())
-    expect(before.historyLength).toBeGreaterThan(0)
+    // vterm.js keeps the scrolled-off lines; the DEC engines keep no host history (#34453), so theirs stays 0.
+    if (modern) expect(before.historyLength).toBeGreaterThan(0)
+    else expect(before.historyLength).toBe(0)
     const process = vi.spyOn(screen, "process")
 
     screen.encodePaste("\x1b[5n\x1b[?25lmutate\r\n\x1b[201~")

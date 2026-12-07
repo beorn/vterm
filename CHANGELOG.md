@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+- vt100.js and vt220.js keep no host history, as DEC terminals did: a line
+  that scrolls off the top is gone. getScrollbackLength() and
+  getViewportOffset() are always 0, scrollViewport() does nothing, getText()
+  returns the screen, and scrollbackLimit is accepted with no effect. The
+  vt220.js snapshot always carries an empty scrollback and viewportOffset 0,
+  and restore() refuses one that carries history, naming it. vterm.js keeps
+  its scrollback.
+
 ## 0.16.0
 
 ### Breaking

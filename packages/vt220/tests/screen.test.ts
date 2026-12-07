@@ -61,30 +61,54 @@ function createScreen(opts: {
 }
 
 describe("Vt220Screen", () => {
-  // @failure Output moves a scrolled-up reader to another row. @level l0 @consumer Termless viewport
-  test.each([false, true])("holds the viewed row during output (sync=%s)", (sync) => {
+  // @failure A reader scrolls into host history a DEC terminal does not have. @level l0 @consumer Termless viewport
+  test.each([false, true])("the viewport stays on the screen during output (sync=%s)", (sync) => {
     for (const offset of [0, 1]) {
       const screen = createVt220Screen({ cols: 64, rows: 24, scrollbackLimit: 100 })
       const enc = new TextEncoder()
       screen.process(enc.encode(Array.from({ length: 48 }, (_, i) => `ROW-${i}`).join("\r\n")))
       screen.scrollViewport(offset)
-      expect(screen.getScrollbackLength()).toBe(24)
-      expect(screen.getViewportOffset()).toBe(offset)
-
+      expect(screen.getScrollbackLength()).toBe(0)
+      expect(screen.getViewportOffset()).toBe(0)
       screen.process(enc.encode(`${sync ? "\x1b[?2026h" : ""}\r\nROW-48${sync ? "\x1b[?2026l" : ""}`))
-
-      expect(screen.getScrollbackLength()).toBe(25)
-      expect(screen.getViewportOffset()).toBe(offset === 0 ? 0 : 2)
-      const top = screen.getScrollbackLength() - screen.getViewportOffset()
-      expect(top).toBe(offset === 0 ? 25 : 23)
-      const cells = offset === 0 ? screen.getLine(0) : screen.snapshot().scrollback[top]
+      expect(screen.getScrollbackLength()).toBe(0)
+      expect(screen.getViewportOffset()).toBe(0)
       expect(
-        cells
+        screen
+          .getLine(0)
           ?.map((cell) => cell.char)
           .join("")
           .trimEnd(),
-      ).toBe(offset === 0 ? "ROW-25" : "ROW-23")
+      ).toBe("ROW-25")
     }
+  })
+
+  // No host history (#34453, R3): lines scrolled off the top are gone, and the snapshot says so.
+  describe("lines scrolled off the top are not retained (#34453)", () => {
+    const enc = new TextEncoder()
+    test("getText holds only the screen, whatever scrollbackLimit says", () => {
+      const screen = createVt220Screen({ cols: 10, rows: 3, scrollbackLimit: 5 })
+      screen.process(enc.encode(Array.from({ length: 10 }, (_, i) => `line${i}`).join("\r\n")))
+      expect(screen.getScrollbackLength()).toBe(0)
+      expect(screen.getText()).toBe("line7\nline8\nline9")
+    })
+    test("a snapshot carries no history and a viewport on the screen", () => {
+      const screen = createVt220Screen({ cols: 10, rows: 3 })
+      screen.process(enc.encode(Array.from({ length: 10 }, (_, i) => `line${i}`).join("\r\n")))
+      screen.scrollViewport(2)
+      expect(screen.snapshot()).toMatchObject({ scrollback: [], viewportOffset: 0 })
+    })
+    test("restore refuses a snapshot that carries host history, naming it", () => {
+      const screen = createVt220Screen({ cols: 10, rows: 3 })
+      const snap = screen.snapshot()
+      const row = snap.grid[0]!
+      expect(() => screen.restore({ ...snap, scrollback: [row] })).toThrow(
+        /scrollback: vt220.js keeps no host history; 1 line given/,
+      )
+      expect(() => screen.restore({ ...snap, viewportOffset: 2 })).toThrow(
+        /viewportOffset: vt220.js keeps no host history; 2 given/,
+      )
+    })
   })
 
   // ── Lifecycle ──

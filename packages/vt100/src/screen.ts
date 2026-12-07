@@ -60,6 +60,10 @@ function emptyCell(): ScreenCell {
 export interface ScreenOptions {
   cols: number
   rows: number
+  /**
+   * Accepted for the shared backend options and has no effect: a DEC VT100 keeps no host history, so lines
+   * that scroll off the top are gone, whatever the limit (#34453, R3).
+   */
   scrollbackLimit?: number
   /** Callback for DA1/DSR responses — write these back to the PTY */
   onResponse?: (data: string) => void
@@ -103,12 +107,10 @@ export function createScreen(opts: ScreenOptions): Screen {
   const unhandledSequences: { kind: "osc" | "csi"; code: string }[] = []
   let cols = opts.cols
   let rows = opts.rows
-  const scrollbackLimit = opts.scrollbackLimit ?? 1000
   const onResponse = opts.onResponse
 
   // Main screen buffer (no alternate screen in VT100)
   let grid: ScreenCell[][] = makeGrid(cols, rows)
-  let scrollback: ScreenCell[][] = []
 
   // Cursor
   let curX = 0
@@ -147,9 +149,6 @@ export function createScreen(opts: ScreenOptions): Screen {
   // Scroll region (inclusive, 0-based)
   let scrollTop = 0
   let scrollBottom = rows - 1
-
-  // Viewport scroll offset for scrollViewport()
-  let viewportOffset = 0
 
   // Parser state
   let parserState: "ground" | "escape" | "csi" | "osc" | "dcs" | "oscString" = "ground"
@@ -197,15 +196,7 @@ export function createScreen(opts: ScreenOptions): Screen {
   // ── Scrolling ──
 
   function scrollUp(top: number, bottom: number): void {
-    // Move top row to scrollback (only if top of screen)
-    if (top === 0) {
-      scrollback.push(grid[0]!)
-      // Bulk trim when exceeding 2x limit to avoid O(n) shift() on every scroll
-      if (scrollback.length > scrollbackLimit * 2) {
-        scrollback.splice(0, scrollback.length - scrollbackLimit)
-      }
-      if (viewportOffset > 0) viewportOffset = Math.min(viewportOffset + 1, scrollback.length)
-    }
+    // The top row is gone: a DEC VT100 keeps no host history (#34453).
     // Shift rows up within the region
     for (let i = top; i < bottom; i++) {
       grid[i] = grid[i + 1]!
@@ -636,7 +627,6 @@ export function createScreen(opts: ScreenOptions): Screen {
     tabStops = defaultTabStops(cols)
     unhandledSequences.length = 0
     grid = makeGrid(cols, rows)
-    scrollback = []
     curX = 0
     curY = 0
     curVisible = true
@@ -650,7 +640,6 @@ export function createScreen(opts: ScreenOptions): Screen {
     reverseVideo = false
     scrollTop = 0
     scrollBottom = rows - 1
-    viewportOffset = 0
     parserState = "ground"
     escBuf = ""
     oscBuf = ""
@@ -694,21 +683,13 @@ export function createScreen(opts: ScreenOptions): Screen {
     return r.map((cell) => ({ ...cell }))
   }
 
-  function getScrollbackLine(row: number): ScreenCell[] {
-    const r = scrollback[row]
-    if (!r) return makeRow(cols)
-    return r.map((cell) => ({ ...cell }))
+  // There is no host history, so every history row reads blank (#34453).
+  function getScrollbackLine(_row: number): ScreenCell[] {
+    return makeRow(cols)
   }
 
   function getText(): string {
     const lines: string[] = []
-
-    // Scrollback
-    for (const row of scrollback) {
-      lines.push(rowToString(row))
-    }
-
-    // Screen
     for (let r = 0; r < rows; r++) {
       lines.push(rowToString(grid[r]!))
     }
@@ -793,10 +774,9 @@ export function createScreen(opts: ScreenOptions): Screen {
     getCursorVisible: () => curVisible,
     getTitle: () => title,
     getMode,
-    getScrollbackLength: () => scrollback.length,
-    getViewportOffset: () => viewportOffset,
-    scrollViewport: (delta: number) => {
-      viewportOffset = Math.max(0, Math.min(scrollback.length, viewportOffset + delta))
-    },
+    // No host history (#34453, R3): the viewport is always the screen.
+    getScrollbackLength: () => 0,
+    getViewportOffset: () => 0,
+    scrollViewport: (_delta: number) => {},
   }
 }

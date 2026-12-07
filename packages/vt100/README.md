@@ -49,7 +49,7 @@ console.log(screen.getCursorPosition()) // { x: 18, y: 0 }
 | ----------------- | -------- | -------- | -------------------- |
 | `cols`            | `number` | required | Terminal width       |
 | `rows`            | `number` | required | Terminal height      |
-| `scrollbackLimit` | `number` | `1000`   | Max scrollback lines |
+| `scrollbackLimit` | `number` | `1000`   | No effect: no history kept |
 
 ### Screen methods
 
@@ -57,7 +57,7 @@ console.log(screen.getCursorPosition()) // { x: 18, y: 0 }
 | ------------------------------ | --------------------------------------------- |
 | `process(data: Uint8Array)`    | Feed raw terminal data                        |
 | `encodePaste(text: string)`    | Return native paste as UTF-8 bytes            |
-| `getText()`                    | Get all text (scrollback + screen)            |
+| `getText()`                    | Get the screen's text                         |
 | `getTextRange(sr, sc, er, ec)` | Get text in a range                           |
 | `getLine(row)`                 | Get cells for a row                           |
 | `getCell(row, col)`            | Get a single cell                             |
@@ -65,9 +65,9 @@ console.log(screen.getCursorPosition()) // { x: 18, y: 0 }
 | `getCursorVisible()`           | Check cursor visibility                       |
 | `getMode(mode)`                | Check terminal mode                           |
 | `getTitle()`                   | Always empty (no VT100 title surface)         |
-| `getScrollbackLength()`        | Number of scrollback lines                    |
-| `getViewportOffset()`          | Current viewport scroll offset                |
-| `scrollViewport(delta)`        | Scroll viewport                               |
+| `getScrollbackLength()`        | Always 0: a VT100 keeps no host history       |
+| `getViewportOffset()`          | Always 0: the viewport is the screen          |
+| `scrollViewport(delta)`        | No effect: there is no history to scroll into |
 | `resize(cols, rows)`           | Resize terminal                               |
 | `reset()`                      | Reset to initial state                        |
 | `getUnhandledSequences()`      | Copy ignored OSC, SGR and mode/stack commands |

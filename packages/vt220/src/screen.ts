@@ -59,6 +59,10 @@ function emptyCell(): ScreenCell {
 export interface ScreenOptions {
   cols: number
   rows: number
+  /**
+   * Accepted for the shared backend options and recorded in snapshots, with no other effect: a DEC VT220
+   * keeps no host history, so lines that scroll off the top are gone, whatever the limit (#34453, R3).
+   */
   scrollbackLimit?: number
   /** Callback for DA1/DA2/DSR responses — write these back to the PTY */
   onResponse?: (data: string) => void
@@ -90,6 +94,7 @@ export interface ScreenSnapshot {
   rows: number
   scrollbackLimit: number
   grid: ScreenCell[][]
+  /** Always empty: a DEC VT220 keeps no host history (#34453). restore() refuses a non-empty one by name. */
   scrollback: ScreenCell[][]
   cursor: { x: number; y: number; visible: boolean; savedX: number; savedY: number }
   savedState: { curX: number; curY: number; attrs: Attrs; originMode: boolean; autoWrap: boolean }
@@ -106,6 +111,7 @@ export interface ScreenSnapshot {
   scrollRegion: { top: number; bottom: number }
   /** Tab stops as 0-based columns, ascending. */
   tabStops: number[]
+  /** Always 0: with no host history the viewport is the screen (#34453). restore() refuses another value. */
   viewportOffset: number
   parser: { state: "ground" | "escape" | "csi" | "osc" | "dcs" | "oscString"; escBuf: string; oscBuf: string }
 }
@@ -143,7 +149,6 @@ export function createScreen(opts: ScreenOptions): Screen {
 
   // Main screen buffer (no alternate screen in VT220)
   let grid: ScreenCell[][] = makeGrid(cols, rows)
-  let scrollback: ScreenCell[][] = []
 
   // Cursor
   let curX = 0
@@ -185,9 +190,6 @@ export function createScreen(opts: ScreenOptions): Screen {
   // Scroll region (inclusive, 0-based)
   let scrollTop = 0
   let scrollBottom = rows - 1
-
-  // Viewport scroll offset for scrollViewport()
-  let viewportOffset = 0
 
   // Parser state
   let parserState: "ground" | "escape" | "csi" | "osc" | "dcs" | "oscString" = "ground"
@@ -249,15 +251,7 @@ export function createScreen(opts: ScreenOptions): Screen {
   // ── Scrolling ──
 
   function scrollUp(top: number, bottom: number): void {
-    // Move top row to scrollback (only if top of screen)
-    if (top === 0) {
-      scrollback.push(grid[0]!)
-      // Bulk trim when exceeding 2x limit to avoid O(n) shift() on every scroll
-      if (scrollback.length > scrollbackLimit * 2) {
-        scrollback.splice(0, scrollback.length - scrollbackLimit)
-      }
-      if (viewportOffset > 0) viewportOffset = Math.min(viewportOffset + 1, scrollback.length)
-    }
+    // The top row is gone: a DEC VT220 keeps no host history (#34453).
     // Shift rows up within the region
     for (let i = top; i < bottom; i++) {
       grid[i] = grid[i + 1]!
@@ -828,7 +822,6 @@ export function createScreen(opts: ScreenOptions): Screen {
   function fullReset(): void {
     tabStops = defaultTabStops(cols)
     grid = makeGrid(cols, rows)
-    scrollback = []
     curX = 0
     curY = 0
     curVisible = true
@@ -845,7 +838,6 @@ export function createScreen(opts: ScreenOptions): Screen {
     reverseVideo = false
     scrollTop = 0
     scrollBottom = rows - 1
-    viewportOffset = 0
     parserState = "ground"
     escBuf = ""
     oscBuf = ""
@@ -908,13 +900,6 @@ export function createScreen(opts: ScreenOptions): Screen {
 
   function getText(): string {
     const lines: string[] = []
-
-    // Scrollback
-    for (const row of scrollback) {
-      lines.push(rowToString(row))
-    }
-
-    // Screen
     for (let r = 0; r < rows; r++) {
       lines.push(rowToString(grid[r]!))
     }
@@ -987,7 +972,7 @@ export function createScreen(opts: ScreenOptions): Screen {
       rows,
       scrollbackLimit,
       grid,
-      scrollback,
+      scrollback: [],
       cursor: { x: curX, y: curY, visible: curVisible, savedX: savedCurX, savedY: savedCurY },
       savedState,
       attrs,
@@ -997,7 +982,7 @@ export function createScreen(opts: ScreenOptions): Screen {
       // Only stops inside the screen: a narrowing resize keeps the ones past the edge (as vterm.js does), and a
       // snapshot that carried them could not be restored at its own width (@dev/18 7e18656a).
       tabStops: [...tabStops].filter((stop) => stop < cols).sort((a, b) => a - b),
-      viewportOffset,
+      viewportOffset: 0,
       parser: { state: parserState, escBuf, oscBuf },
     })
   }
@@ -1019,6 +1004,19 @@ export function createScreen(opts: ScreenOptions): Screen {
       throw new TypeError("Invalid vt220 snapshot grid")
     }
     if (!Array.isArray(value.scrollback)) throw new TypeError("Invalid vt220 snapshot scrollback")
+    // No host history (#34453, R3): a snapshot that carries some cannot be this engine's state, so it is refused,
+    // never dropped.
+    if (value.scrollback.length > 0) {
+      const n = value.scrollback.length
+      throw new TypeError(
+        `Invalid vt220 snapshot scrollback: vt220.js keeps no host history; ${n} line${n === 1 ? "" : "s"} given`,
+      )
+    }
+    if (value.viewportOffset !== 0) {
+      throw new TypeError(
+        `Invalid vt220 snapshot viewportOffset: vt220.js keeps no host history; ${value.viewportOffset} given`,
+      )
+    }
     let restoredStops: Set<number>
     if (version === 1) {
       restoredStops = defaultTabStops(value.cols)
@@ -1042,7 +1040,6 @@ export function createScreen(opts: ScreenOptions): Screen {
     cols = copy.cols
     rows = copy.rows
     grid = copy.grid
-    scrollback = copy.scrollback
     curX = copy.cursor.x
     curY = copy.cursor.y
     curVisible = copy.cursor.visible
@@ -1060,7 +1057,6 @@ export function createScreen(opts: ScreenOptions): Screen {
     scrollTop = copy.scrollRegion.top
     scrollBottom = copy.scrollRegion.bottom
     tabStops = restoredStops
-    viewportOffset = copy.viewportOffset
     parserState = copy.parser.state
     escBuf = copy.parser.escBuf
     oscBuf = copy.parser.oscBuf
@@ -1089,10 +1085,9 @@ export function createScreen(opts: ScreenOptions): Screen {
     getTitle: () => title,
     getUnhandledSequences: () => unhandledSequences.map((entry) => ({ ...entry })),
     getMode,
-    getScrollbackLength: () => scrollback.length,
-    getViewportOffset: () => viewportOffset,
-    scrollViewport: (delta: number) => {
-      viewportOffset = Math.max(0, Math.min(scrollback.length, viewportOffset + delta))
-    },
+    // No host history (#34453, R3): the viewport is always the screen.
+    getScrollbackLength: () => 0,
+    getViewportOffset: () => 0,
+    scrollViewport: (_delta: number) => {},
   }
 }

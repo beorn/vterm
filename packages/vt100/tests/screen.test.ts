@@ -413,14 +413,13 @@ describe("Vt100Screen", () => {
     expect(s.getCursor()).toMatchObject({ x: 7, y: 2 })
   })
 
-  test("ED 3 preserves display and retained host history", () => {
+  test("ED 3 leaves the display as it was: a DEC terminal keeps no host history to erase (#34453)", () => {
     const s = createScreen({ cols: 20, rows: 2 })
     s.feed(new TextEncoder().encode("old\r\nline\r\nvisible"))
     const text = s.getText()
-    const history = s.screen.getScrollbackLength()
     s.feed(new TextEncoder().encode("\x1b[3J"))
     expect(s.getText()).toBe(text)
-    expect(s.screen.getScrollbackLength()).toBe(history)
+    expect(s.screen.getScrollbackLength()).toBe(0)
   })
 
   test("XTWINOPS 18 sends no reply and subsequent DSR/CPR recover", () => {
@@ -882,50 +881,25 @@ describe("Vt100Screen", () => {
     })
   })
 
-  // ── Scrollback accumulation ──
+  // ── No host history (#34453, R3) ──
+  // A DEC VT100 has no memory of lines that scroll off the top: they are gone, and the
+  // host-history readers report the screen alone.
 
-  describe("scrollback accumulation", () => {
-    test("writing more lines than rows pushes old lines to scrollback", () => {
+  describe("lines scrolled off the top are not retained (#34453)", () => {
+    test("writing more lines than rows keeps only the screen", () => {
       const s = createScreen({ cols: 10, rows: 3 })
-
-      // Write 10 lines into a 3-row terminal
-      for (let i = 0; i < 10; i++) {
-        s.feed(new TextEncoder().encode(`line${i}\r\n`))
-      }
-
-      const scrollback = s.getScrollback()
-      // totalLines = scrollback.length + screenLines
-      // We wrote 10 newlines into 3 rows, so at least 7 lines should be in scrollback
-      expect(scrollback.totalLines).toBeGreaterThan(scrollback.screenLines)
-      expect(scrollback.totalLines).toBeGreaterThanOrEqual(10)
-
-      // getText() includes scrollback -- should contain early lines
-      const text = s.getText()
-      expect(text).toContain("line0")
-      expect(text).toContain("line1")
-      expect(text).toContain("line9")
+      for (let i = 0; i < 10; i++) s.feed(new TextEncoder().encode(`line${i}\r\n`))
+      expect(s.getScrollback()).toMatchObject({ totalLines: 3, screenLines: 3, viewportOffset: 0 })
+      expect(s.screen.getScrollbackLength()).toBe(0)
+      expect(s.getText()).toBe("line8\nline9\n")
     })
 
-    test("scrollback respects scrollbackLimit", () => {
+    test("scrollbackLimit has no effect: nothing is retained under any limit", () => {
       const s = createScreen({ cols: 10, rows: 3, scrollbackLimit: 5 })
-
-      // Write 20 lines to overflow the scrollback limit
-      for (let i = 0; i < 20; i++) {
-        s.feed(new TextEncoder().encode(`L${i.toString().padStart(2, "0")}\r\n`))
-      }
-
-      const scrollback = s.getScrollback()
-      // scrollbackLimit=5: scrollback stores at most ~5 lines
-      // totalLines = scrollbackLength + screenLines
-      // The scrollback length should be capped around the limit
-      const scrollbackLength = scrollback.totalLines - scrollback.screenLines
-      expect(scrollbackLength).toBeLessThanOrEqual(7) // generous upper bound
-      expect(scrollbackLength).toBeGreaterThan(0) // some scrollback exists
-
-      // Very early lines should have been evicted from scrollback
-      const text = s.getText()
-      expect(text).not.toContain("L00")
-      expect(text).not.toContain("L01")
+      for (let i = 0; i < 20; i++) s.feed(new TextEncoder().encode(`L${i.toString().padStart(2, "0")}\r\n`))
+      expect(s.screen.getScrollbackLength()).toBe(0)
+      expect(s.getText()).not.toContain("L17")
+      expect(s.getText()).toContain("L19")
     })
   })
 
@@ -1073,83 +1047,35 @@ describe("Vt100Screen", () => {
   // ── scrollViewport() ──
 
   describe("scrollViewport", () => {
-    // @failure Output moves a scrolled-up reader to another row. @level l0 @consumer Termless viewport
-    test.each([false, true])("holds the viewed row during output (sync=%s)", (sync) => {
+    // @failure A reader scrolls into host history a DEC terminal does not have. @level l0 @consumer Termless viewport
+    test.each([false, true])("the viewport stays on the screen during output (sync=%s)", (sync) => {
       for (const offset of [0, 1]) {
         const screen = createVt100Screen({ cols: 64, rows: 24, scrollbackLimit: 100 })
         const enc = new TextEncoder()
         screen.process(enc.encode(Array.from({ length: 48 }, (_, i) => `ROW-${i}`).join("\r\n")))
         screen.scrollViewport(offset)
-        expect(screen.getScrollbackLength()).toBe(24)
-        expect(screen.getViewportOffset()).toBe(offset)
-
+        expect(screen.getScrollbackLength()).toBe(0)
+        expect(screen.getViewportOffset()).toBe(0)
         screen.process(enc.encode(`${sync ? "\x1b[?2026h" : ""}\r\nROW-48${sync ? "\x1b[?2026l" : ""}`))
-
-        expect(screen.getScrollbackLength()).toBe(25)
-        expect(screen.getViewportOffset()).toBe(offset === 0 ? 0 : 2)
-        const top = screen.getScrollbackLength() - screen.getViewportOffset()
-        expect(top).toBe(offset === 0 ? 25 : 23)
-        const cells = offset === 0 ? screen.getLine(0) : screen.getScrollbackLine(top)
+        expect(screen.getScrollbackLength()).toBe(0)
+        expect(screen.getViewportOffset()).toBe(0)
         expect(
-          cells
-            ?.map((cell) => cell.char)
+          screen
+            .getLine(0)
+            .map((cell) => cell.char)
             .join("")
             .trimEnd(),
-        ).toBe(offset === 0 ? "ROW-25" : "ROW-23")
+        ).toBe("ROW-25")
       }
     })
 
-    test("scrollViewport changes viewportOffset after scrollback exists", () => {
-      const s = createScreen({ cols: 10, rows: 3 })
-
-      // Generate scrollback
-      for (let i = 0; i < 10; i++) {
-        s.feed(new TextEncoder().encode(`line${i}\r\n`))
-      }
-
-      // At bottom: viewportOffset = totalLines - screenLines (absolute top row of viewport)
-      const initial = s.getScrollback()
-      const bottomOffset = initial.totalLines - initial.screenLines
-      expect(initial.viewportOffset).toBe(bottomOffset)
-
-      // Scroll up by 3: viewport moves 3 rows earlier in the buffer
-      s.scrollViewport(3)
-      expect(s.getScrollback().viewportOffset).toBe(bottomOffset - 3)
-
-      // Scroll down by 1: viewport moves 1 row later
-      s.scrollViewport(-1)
-      expect(s.getScrollback().viewportOffset).toBe(bottomOffset - 2)
-    })
-
-    test("scrollViewport clamps at bottom (totalLines - screenLines)", () => {
-      const s = createScreen({ cols: 10, rows: 3 })
-
-      // Generate some scrollback
-      for (let i = 0; i < 10; i++) {
-        s.feed(new TextEncoder().encode(`line${i}\r\n`))
-      }
-
-      const sb = s.getScrollback()
-      const bottomOffset = sb.totalLines - sb.screenLines
-
-      // Try to scroll past bottom
-      s.scrollViewport(-100)
-      expect(s.getScrollback().viewportOffset).toBe(bottomOffset)
-    })
-
-    test("scrollViewport clamps at top (row 0)", () => {
+    test("scrollViewport in either direction leaves the viewport on the screen", () => {
       const s = createScreen({ cols: 10, rows: 3, scrollbackLimit: 5 })
-
-      // Generate scrollback
-      for (let i = 0; i < 10; i++) {
-        s.feed(new TextEncoder().encode(`line${i}\r\n`))
+      for (let i = 0; i < 10; i++) s.feed(new TextEncoder().encode(`line${i}\r\n`))
+      for (const delta of [3, -1, 1000, -100]) {
+        s.scrollViewport(delta)
+        expect(s.getScrollback()).toMatchObject({ viewportOffset: 0, totalLines: 3, screenLines: 3 })
       }
-
-      // Try to scroll way past top
-      s.scrollViewport(1000)
-      const sb = s.getScrollback()
-      // viewportOffset should be clamped at 0 (absolute top of buffer)
-      expect(sb.viewportOffset).toBe(0)
     })
 
     test("scrollViewport with no scrollback stays at bottom", () => {
