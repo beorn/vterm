@@ -6,8 +6,8 @@ VT terminal emulator monorepo. Pure TypeScript, zero dependencies.
 
 | Package                     | npm                                                  | Description                                                                      |
 | --------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [vt100.js](packages/vt100/) | [`vt100.js`](https://www.npmjs.com/package/vt100.js) | Strict VT100 — monochrome. SGR pages 3-14 and 3-27; cursor page 3-14            |
-| [vt220.js](packages/vt220/) | [`vt220.js`](https://www.npmjs.com/package/vt220.js) | VT220 — monochrome. SGR §4.9.1 pages 4-28; insert lines §4.11 page 4-30         |
+| [vt100.js](packages/vt100/) | [`vt100.js`](https://www.npmjs.com/package/vt100.js) | Strict VT100 — monochrome. SGR pages 3-14 and 3-27; cursor page 3-14             |
+| [vt220.js](packages/vt220/) | [`vt220.js`](https://www.npmjs.com/package/vt220.js) | VT220 — monochrome. SGR §4.9.1 pages 4-28; insert lines §4.11 page 4-30          |
 | [vterm.js](packages/vterm/) | [`vterm.js`](https://www.npmjs.com/package/vterm.js) | Modern terminal emulator — 100% of [terminfo.dev](https://terminfo.dev) features |
 
 ## Why three packages?
