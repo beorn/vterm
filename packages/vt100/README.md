@@ -91,7 +91,7 @@ as `CSI 3 $ m` reports `3m`. Reporting does not change how that input is handled
 
 History keeps at least the most recent 1000 entries. When it grows past 2000, it
 drops the oldest entries back to 1000. Each getter result copies its entries;
-`reset()` and RIS clear history, while SGR 0 does not. A new screen starts empty.
+`reset()` and a full terminal reset clear history, while SGR 0 does not. A new screen starts empty.
 
 ### Paste input
 

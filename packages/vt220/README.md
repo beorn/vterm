@@ -47,7 +47,7 @@ and produce no report. Incomplete, malformed or overflowing OSC input also
 produces none. An empty report makes no support decision.
 
 History retains at least the most recent 1000 reports, dropping the oldest in
-bulk after it grows past 2000. Public reset and RIS clear it. SGR 0 and
+bulk after it grows past 2000. Public reset and a full terminal reset clear it. SGR 0 and
 resize preserve it. History belongs to this instance and is not serialized in
 snapshots: restore preserves the destination's existing history. Completing a
 restored pending OSC records a new observation when its terminator arrives.
